@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>太陽系惑星</title>
+<meta name="claude:search" content="星を落として、同じ星どうしを合体させて大きくする落ち物パズル。指やマウスで位置を決めて落とす。物理演算で転がる合体ゲーム。">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eceafa;--ink:#221c4a;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e0b24;--ink:#f1eeff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e0b24;--ink:#f1eeff;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px}
+#hud,#guide{width:100%;max-width:420px;display:flex;justify-content:space-between;align-items:center}
+#guide{justify-content:center;font-size:12px}
+#wrap{flex:1;min-height:0;width:100%;display:flex;justify-content:center}
+canvas{max-width:100%;max-height:100%;aspect-ratio:3/4;background:#1b1746;border-radius:12px;touch-action:none}
+button{font:inherit;color:inherit;background:none;border:1px solid;border-radius:8px;padding:4px 10px}
+</style>
+</head>
+<body>
+<div id="hud"><span id="score"></span><span id="next"></span><button id="reset">やり直す</button></div>
+<div id="wrap"><canvas id="c" width="300" height="400"></canvas></div>
+<div id="guide">同じ星をくっつけて、太陽を目指そう</div>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),$=i=>document.getElementById(i);
+const names=['ちり','小石','いん石','月','水星','火星','金星','地球','木星','太陽'];
+const R=[10,14,19,24,30,37,45,54,64,76];
+const col=['#b9b4d6','#c49a7a','#ff8a5b','#f5f0c8','#8fd3c8','#ff5d73','#ffc14d','#4da3ff','#d9a066','#ffe04d'];
+const LINE=70;
+let balls,score,nextL,curL,aim=150,cool,over,best=0;
+try{best=+localStorage.getItem('hoshi-best')||0}catch(e){}
+const rnd=()=>Math.random()*4|0;
+function reset(){balls=[];score=0;curL=0;nextL=rnd();cool=0;over=false}
+function ball(x,y,l){return{x,y,px:x,py:y,l,r:R[l],danger:0}}
+const clamp=(v,r)=>Math.max(r,Math.min(300-r,v));
+function drop(){
+  if(over){reset();return}
+  if(cool)return;
+  balls.push(ball(clamp(aim,R[curL]),40,curL));
+  curL=nextL;nextL=rnd();cool=30;
+}
+function physics(){
+  for(const b of balls){
+    const vx=(b.x-b.px)*0.995,vy=(b.y-b.py)*0.995;
+    b.px=b.x;b.py=b.y;b.x+=vx;b.y+=vy+0.08;
+  }
+  for(let n=0;n<4;n++){
+    for(let i=0;i<balls.length;i++)for(let j=i+1;j<balls.length;j++){
+      const a=balls[i],b=balls[j];
+      if(a.dead||b.dead)continue;
+      let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||0.01;
+      const o=a.r+b.r-d;
+      if(o<=0)continue;
+      if(a.l===b.l){
+        a.dead=b.dead=true;
+        score+=(a.l+1)*(a.l+2)/2;
+        if(a.l<9){const m=ball((a.x+b.x)/2,(a.y+b.y)/2,a.l+1);m.born=true;balls.push(m)}
+        continue;
+      }
+      const wa=b.r*b.r/(a.r*a.r+b.r*b.r);
+      dx/=d;dy/=d;
+      a.x-=dx*o*wa;a.y-=dy*o*wa;b.x+=dx*o*(1-wa);b.y+=dy*o*(1-wa);
+    }
+    for(const b of balls){
+      b.x=clamp(b.x,b.r);
+      if(b.y>400-b.r){b.y=400-b.r;b.px+=(b.x-b.px)*0.05}
+    }
+  }
+  balls=balls.filter(b=>!b.dead);
+}
+function update(){
+  if(over)return;
+  if(cool)cool--;
+  physics();
+  for(const b of balls){
+    b.danger=b.y-b.r<LINE&&Math.hypot(b.x-b.px,b.y-b.py)<0.6?b.danger+1:0;
+    if(b.danger>120){
+      over=true;
+      if(score>best){best=score;try{localStorage.setItem('hoshi-best',best)}catch(e){}}
+    }
+  }
+}
+function star(x,y,l){
+  g.fillStyle=col[l];g.beginPath();g.arc(x,y,R[l],0,7);g.fill();
+  g.fillStyle='#1b1746';g.textAlign='center';g.textBaseline='middle';
+  g.font='bold '+Math.max(7,R[l]*0.42)+'px system-ui';g.fillText(names[l],x,y);
+}
+function draw(){
+  g.clearRect(0,0,300,400);
+  g.strokeStyle='#ff5d7388';g.setLineDash([6,6]);g.beginPath();g.moveTo(0,LINE);g.lineTo(300,LINE);g.stroke();g.setLineDash([]);
+  balls.forEach(b=>star(b.x,b.y,b.l));
+  if(!over&&!cool)star(clamp(aim,R[curL]),40,curL);
+  if(over){
+    g.fillStyle='#000b';g.fillRect(0,140,300,120);g.fillStyle='#fff';
+    g.font='bold 24px system-ui';g.fillText('ゲームオーバー',150,175);
+    g.font='16px system-ui';g.fillText(score+'点（最高 '+best+'点）',150,208);g.fillText('タップでもう一度',150,238);
+  }
+  $('score').textContent='スコア '+score;
+  $('next').textContent='次：'+names[nextL];
+}
+const move=e=>{const r=cv.getBoundingClientRect();aim=(e.clientX-r.left)/r.width*300};
+let down=false;
+cv.onpointerdown=e=>{down=true;cv.setPointerCapture(e.pointerId);move(e)};
+cv.onpointermove=move;
+cv.onpointerup=e=>{if(down){down=false;move(e);drop()}};
+cv.onpointercancel=()=>down=false;
+$('reset').onclick=reset;
+reset();
+let last=0,acc=0;
+function loop(now){
+  acc+=Math.min(now-last,100);last=now;
+  while(acc>=16.7){update();acc-=16.7}
+  draw();requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
